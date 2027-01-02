@@ -1212,7 +1212,7 @@ fn html_esc(s: &str) -> String {
 fn newtab_html(settings: &store::Settings, favs: &[store::Favorite]) -> String {
     let dark = crate::theme_dark();
     let (bg, card, text, dim, accent, field, border) = if dark {
-        ("radial-gradient(1100px 620px at 50% -10%,#2A3A68 0%,#141E38 48%,#0B1224 100%)", "#1B2748", "#F5F7FF", "#A9B4CC", "#7FAAFF", "#101A33", "#344263")
+        ("radial-gradient(1100px 620px at 50% -10%,#2A3A68 0%,#141E38 48%,#0B1224 100%)", "#1B2748", "#F5F7FF", "#A9B4CC", "#E9C46A", "#101A33", "#344263")
     } else {
         ("radial-gradient(1100px 620px at 50% -10%,#D9E3F7 0%,#EDF1F9 48%,#F7F9FC 100%)", "#FFFFFF", "#141B33", "#55617A", "#1D3F8F", "#FFFFFF", "#C3CEE2")
     };
@@ -1249,7 +1249,7 @@ fn newtab_html(settings: &store::Settings, favs: &[store::Favorite]) -> String {
 h1{{font-size:34px;font-weight:700;letter-spacing:-.02em;margin:0 0 6px}}.sub{{color:{dim};font-size:14px;margin-bottom:36px}}\
 .sbox{{display:flex;align-items:center;width:min(620px,88vw);height:58px;background:{field};border:1px solid {border};border-radius:29px;padding:0 9px 0 24px;box-shadow:0 12px 34px rgba(8,14,36,.28)}}.sbox:focus-within{{border-color:#E9C46A;box-shadow:0 0 0 3px rgba(233,196,106,.35),0 12px 34px rgba(8,14,36,.28)}}\
 .sbox input{{flex:1;border:0;outline:0;background:transparent;color:{text};font-size:16px;font-family:inherit}}\
-.sbox button{{width:42px;height:42px;border:0;border-radius:50%;background:{accent};color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:none}}\
+.sbox button{{width:44px;height:44px;border:0;border-radius:50%;background:{accent};color:#1A1404;cursor:pointer;display:flex;align-items:center;justify-content:center;flex:none}}\
 .grid{{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:46px;max-width:760px;padding:0 16px}}\
 .tile{{display:flex;flex-direction:column;align-items:center;width:108px;padding:16px 6px 13px;border-radius:20px;border:1px solid transparent;text-decoration:none;color:{text};transition:background .15s,transform .15s}}.tile:hover{{background:{card};border-color:{border};transform:translateY(-2px)}}.tile:focus-visible{{outline:3px solid #E9C46A;outline-offset:2px}}\
 .av{{width:52px;height:52px;border-radius:50%;background:{card};border:1px solid {border};display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:700;color:{accent};margin-bottom:9px;box-shadow:0 6px 16px rgba(8,14,36,.22)}}\
@@ -1299,7 +1299,7 @@ h1{{font-size:23px;font-weight:600;margin:0 0 8px}}p{{color:{dim};font-size:14px
 .url{{word-break:break-all;font-size:12px;color:{dim};margin:14px 0 22px;opacity:.75}}\
 .row{{display:flex;gap:10px;justify-content:center}}\
 button{{font:inherit;font-size:14px;font-weight:700;min-height:46px;padding:12px 26px;border:0;border-radius:999px;cursor:pointer}}button:focus-visible{{outline:3px solid {accent2};outline-offset:2px}}\
-button.go{{background:{accent};color:#fff}}button.alt{{background:{card};color:{fg};border:1px solid {dim}}}\
+button.go{{background:{accent};color:#1A1404}}button.alt{{background:{card};color:{fg};border:1px solid {dim}}}\
 </style></head><body><div class='c'><div class='mark'>!</div>\
 <h1>Esta página não abriu</h1><p>Tentamos de novo e o site não respondeu. Confira o endereço ou sua internet.</p>\
 <p class='url'>{}</p>\

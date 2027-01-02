@@ -1,5 +1,5 @@
-1. A Conta Lua agora cria conta de verdade: o servidor passou a enviar o código de confirmação para o seu e-mail. Entrou também o botão Reenviar código, e quem tentar entrar antes de confirmar recebe o pedido do código, sem erro confuso.
-2. Layout do navegador inteiro refeito no padrão profissional marinho e dourado: abas, barra de endereço, favoritos, menus, Configurações, Conta Lua, Perfis, Favoritos, Histórico, Downloads, Extensões, avisos e página de erro com o mesmo tamanho de botão e ícone, mesmo respiro e texto sem corte.
-3. Nova guia e página de erro redesenhadas no mesmo visual, com busca em destaque, favoritos em cartões e foco dourado bem visível.
-4. Ícones e textos mais nítidos em qualquer escala do Windows, sem interface pequena nem borrada.
-5. Favoritos, histórico, senhas, extensões, downloads, perfis e o aviso de fechar abas continuam como estavam, sem apagar nada.
+1. Layout refeito de verdade a partir do vídeo da 1.7.20: interface inteira maior, com topo, abas, barra de endereço e favoritos mais altos, ícones e textos maiores e respiro de verdade, sem ficar gigante nem borrado em nenhuma escala do Windows.
+2. Menu principal mais largo e com linhas mais altas: os atalhos como Ctrl+Shift+N agora aparecem inteiros, sem corte na direita.
+3. Janelas de Configurações, Conta Lua, Perfis, Favoritos, Histórico, Downloads, Extensões, Senhas e avisos maiores, com cantos arredondados, título maior, seções com respiro e campos arredondados.
+4. Botões principais agora são dourados com texto marinho, no padrão do Lua, sem o azul-claro que destoava; listas com barra de rolagem escura combinando com a janela, sem a barra branca.
+5. Favoritos, histórico, senhas, extensões, downloads, perfis, Conta Lua e o aviso de fechar abas continuam como estavam, sem apagar nada.

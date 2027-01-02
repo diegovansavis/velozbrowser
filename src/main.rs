@@ -21,7 +21,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use windows::core::{w, Interface, PCWSTR};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_USE_IMMERSIVE_DARK_MODE};
+use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_BORDER_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE};
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, IPersistFile};
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
@@ -70,7 +70,7 @@ pub const WM_VZ_EXT_READY: u32 = WM_APP + 18;
 static UI_SCALE_PCT: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(100);
 fn sc(v: i32) -> i32 {
     let pct = UI_SCALE_PCT.load(std::sync::atomic::Ordering::SeqCst);
-    ((v as i64 * pct as i64 + 50) / 100) as i32
+    ((v as i64 * pct as i64 * 110 + 5000) / 10000) as i32
 }
 fn update_ui_scale(hwnd: HWND) {
     let dpi = unsafe { GetDpiForWindow(hwnd) } as i32;
@@ -80,11 +80,11 @@ fn update_ui_scale(hwnd: HWND) {
 }
 // Sistema visual unico do Lua (1.7.20): toda superficie usa estas
 // medidas e os tokens de cor do Theme, sem numero solto por tela.
-fn tab_h() -> i32 { sc(48) }
-fn tool_h() -> i32 { sc(54) }
-fn fav_h() -> i32 { sc(40) }
-fn btn_sz() -> i32 { sc(40) }
-fn omni_h() -> i32 { sc(38) }
+fn tab_h() -> i32 { sc(50) }
+fn tool_h() -> i32 { sc(56) }
+fn fav_h() -> i32 { sc(42) }
+fn btn_sz() -> i32 { sc(42) }
+fn omni_h() -> i32 { sc(40) }
 fn radius_card() -> i32 { sc(18) }
 fn radius_pill() -> i32 { sc(999) }
 const MIN_W: i32 = 860;
@@ -1085,7 +1085,7 @@ fn draw_chrome(hwnd: HWND, b: &Browser) {
         let omni_focused = GetFocus() == GetDlgItem(Some(hwnd), ID_EDIT).unwrap_or_default();
         let ob = CreateSolidBrush(pal.field);
         // pilula completa igual Chrome: elipse do RoundRect = altura da barra
-        round_stroke(hdc, l.omni, omni_h(), ob, pen_c(if omni_focused { pal.accent } else { pal.field_brd }, if omni_focused { 2 } else { 1 }));
+        round_stroke(hdc, l.omni, omni_h(), ob, pen_c(if omni_focused { pal.accent2 } else { pal.field_brd }, if omni_focused { 2 } else { 1 }));
         let _ = DeleteObject(ob.into());
 
         // cadeado / aviso dentro da barra (esquerda)
@@ -1113,7 +1113,7 @@ fn draw_chrome(hwnd: HWND, b: &Browser) {
             }
             let n = b.active_tab().map(|t| adblock::blocked_count(t.id)).unwrap_or(0);
             let off = b.active_tab().map(|t| adblock::site_off(&t.url)).unwrap_or(false);
-            let col = if off { pal.danger } else if n > 0 { pal.accent } else { pal.text_dim };
+            let col = if off { pal.danger } else if n > 0 { pal.accent2 } else { pal.text_dim };
             icon(hdc, if off { 41 } else { B_SHIELD }, cx, cy, 16, col);
             if n > 0 && !off {
                 let cnt = if n > 999 { "999+".to_string() } else { n.to_string() };
@@ -1163,7 +1163,7 @@ fn draw_chrome(hwnd: HWND, b: &Browser) {
             }
         }
         if !l.favs.is_empty() {
-            let font_f = make_font(12);
+            let font_f = make_font(13);
             for (r, fi, label, is_folder) in &l.favs {
                 let h = hov == 2000 + *fi as i32;
                 if h {
@@ -1788,9 +1788,9 @@ fn close_open_menu() {
     if h != 0 { unsafe { let _ = DestroyWindow(HWND(h as *mut core::ffi::c_void)); } }
 }
 
-fn row_h() -> i32 { sc(42) }
-fn menu_w() -> i32 { sc(356) }
-fn menu_pad() -> i32 { sc(12) }
+fn row_h() -> i32 { sc(46) }
+fn menu_w() -> i32 { sc(404) }
+fn menu_pad() -> i32 { sc(14) }
 
 fn menu_model(hwnd: HWND) -> Option<*mut MenuModel> {
     let p = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
@@ -1848,7 +1848,7 @@ unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             let _ = SelectObject(hdc, oldp);
             let _ = DeleteObject(bp.into());
             let mut y = menu_pad() - (*m).scroll;
-            let font = make_font(13);
+            let font = make_font(14);
             let oldf = set_font(hdc, font);
             for (i, it) in (*m).items.iter().enumerate() {
                 if it.sep {
@@ -1881,7 +1881,7 @@ unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                         txt(hdc, &ini, rr(menu_pad() + sc(12), cy - sc(7), sc(16), sc(14)), COLORREF(0x00FFFFFF), 10, true, true);
                     }
                 } else {
-                    icon(hdc, it.icon, menu_pad() + sc(20), cy, 17, icol);
+                    icon(hdc, it.icon, menu_pad() + sc(20), cy, 19, icol);
                 }
                 // check a esquerda do texto
                 let tx = menu_pad() + sc(38);
@@ -1894,13 +1894,13 @@ unsafe extern "system" fn menu_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let _ = SetBkMode(hdc, TRANSPARENT);
                 let _ = SetTextColor(hdc, if it.danger { pal.danger } else { pal.text });
                 let mut wv = wide(&it.label);
-                let mut tr = RECT { left: tx, top: y, right: rc.right - menu_pad() - sc(70), bottom: y + row_h() };
+                let mut tr = RECT { left: tx, top: y, right: rc.right - menu_pad() - sc(124), bottom: y + row_h() };
                 let _ = DrawTextW(hdc, &mut wv, &mut tr, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
                 // atalho a direita
                 if !it.shortcut.is_empty() {
                     let _ = SetTextColor(hdc, pal.text_dim);
                     let mut wvs = wide(&it.shortcut);
-                    let mut trs = RECT { left: rc.right - menu_pad() - sc(66), top: y, right: rc.right - menu_pad() - sc(6), bottom: y + row_h() };
+                    let mut trs = RECT { left: rc.right - menu_pad() - sc(116), top: y, right: rc.right - menu_pad() - sc(10), bottom: y + row_h() };
                     let _ = DrawTextW(hdc, &mut wvs, &mut trs, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
                 }
                 y += row_h();
@@ -2547,14 +2547,36 @@ fn outer_size(style: WINDOW_STYLE, ex_style: WINDOW_EX_STYLE, cw: i32, ch: i32) 
     }
 }
 fn dark_title(hwnd: HWND) {
-    unsafe { let dark: i32 = if theme_dark() {1} else {0}; let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const i32 as *const core::ffi::c_void, std::mem::size_of::<i32>() as u32); }
+    unsafe {
+        let dark: i32 = if theme_dark() {1} else {0};
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const i32 as *const core::ffi::c_void, std::mem::size_of::<i32>() as u32);
+        round_corners(hwnd);
+    }
+}
+
+fn round_corners(hwnd: HWND) {
+    unsafe {
+        let corner: i32 = 2; // DWMWCP_ROUND
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner as *const i32 as *const core::ffi::c_void, std::mem::size_of::<i32>() as u32);
+        let border = theme().menu_line;
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, &border as *const COLORREF as *const core::ffi::c_void, std::mem::size_of::<COLORREF>() as u32);
+    }
+}
+
+/// Tema escuro do Windows no controle: barra de rolagem escura em vez
+/// da branca que destoava das listas, e campo sem moldura clara.
+fn theme_control(child: HWND) {
+    unsafe {
+        if theme_dark() {
+            let _ = SetWindowTheme(child, w!("DarkMode_Explorer"), PCWSTR::null());
+        }
+    }
 }
 
 /// Escala posicao/tamanho dos controles filhos (criados em medidas
 /// logicas) pelo DPI, uma vez, antes de mostrar a janela auxiliar.
 /// Sem isto a janela cresce mas os controles ficam pequenos no canto.
 fn scale_children(hwnd: HWND) {
-    if UI_SCALE_PCT.load(std::sync::atomic::Ordering::SeqCst) <= 100 { return; }
     unsafe extern "system" fn cb(child: HWND, lp: LPARAM) -> windows::core::BOOL {
         unsafe {
             let parent = HWND(lp.0 as *mut core::ffi::c_void);
@@ -2562,9 +2584,17 @@ fn scale_children(hwnd: HWND) {
             if GetWindowRect(child, &mut rc).is_ok() {
                 let mut pt = POINT { x: rc.left, y: rc.top };
                 let _ = ScreenToClient(parent, &mut pt);
-                let _ = SetWindowPos(child, None, sc(pt.x), sc(pt.y),
-                    sc(rc.right - rc.left), sc(rc.bottom - rc.top),
+                let (cw, ch) = (sc(rc.right - rc.left), sc(rc.bottom - rc.top));
+                let _ = SetWindowPos(child, None, sc(pt.x), sc(pt.y), cw, ch,
                     SWP_NOZORDER | SWP_NOACTIVATE);
+                theme_control(child);
+                let mut cls = [0u16; 32];
+                let n = GetClassNameW(child, &mut cls);
+                let name = String::from_utf16_lossy(&cls[..n.max(0) as usize]);
+                if name == "Edit" || name == "ListBox" {
+                    let rgn = CreateRoundRectRgn(0, 0, cw + 1, ch + 1, sc(16), sc(16));
+                    let _ = SetWindowRgn(child, Some(rgn), true);
+                }
             }
             windows::core::BOOL(1)
         }
@@ -2608,7 +2638,7 @@ fn mk_static(hwnd: HWND, text: &str, r: RECT) {
         if let Ok(c) = CreateWindowExW(WINDOW_EX_STYLE::default(), w!("STATIC"), PCWSTR(wv.as_ptr()),
             WS_CHILD | WS_VISIBLE, r.left, r.top, r.right - r.left, r.bottom - r.top,
             Some(hwnd), None, None, None) {
-            let f = make_font(13);
+            let f = make_font(14);
             let _ = SendMessageW(c, WM_SETFONT, Some(WPARAM(f.0 as usize)), Some(LPARAM(1)));
         }
     }
@@ -2618,12 +2648,12 @@ fn mk_title(hwnd: HWND, text: &str, sub: &str) {
     unsafe {
         let wv = wide(text);
         if let Ok(c) = CreateWindowExW(WINDOW_EX_STYLE::default(), w!("STATIC"), PCWSTR(wv.as_ptr()),
-            WS_CHILD | WS_VISIBLE, 24, 16, 620, 34, Some(hwnd), None, None, None) {
-            let f = make_font_bold(21, true);
+            WS_CHILD | WS_VISIBLE, 28, 20, 640, 38, Some(hwnd), None, None, None) {
+            let f = make_font_bold(24, true);
             let _ = SendMessageW(c, WM_SETFONT, Some(WPARAM(f.0 as usize)), Some(LPARAM(1)));
         }
         if !sub.is_empty() {
-            mk_static(hwnd, sub, rr(24, 54, 620, 22));
+            mk_static(hwnd, sub, rr(28, 62, 640, 24));
         }
     }
 }
@@ -2634,7 +2664,7 @@ fn mk_button(hwnd: HWND, text: &str, id: i32, r: RECT) {
         if let Ok(c) = CreateWindowExW(WINDOW_EX_STYLE::default(), w!("BUTTON"), PCWSTR(wv.as_ptr()),
             WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32), r.left, r.top, r.right - r.left, r.bottom - r.top,
             Some(hwnd), Some(HMENU(id as usize as *mut core::ffi::c_void)), None, None) {
-            let f = make_font(12);
+            let f = make_font(13);
             let _ = SendMessageW(c, WM_SETFONT, Some(WPARAM(f.0 as usize)), Some(LPARAM(1)));
         }
     }
@@ -2646,7 +2676,7 @@ fn mk_pill_button(hwnd: HWND, text: &str, id: i32, r: RECT) {
         if let Ok(c) = CreateWindowExW(WINDOW_EX_STYLE::default(), w!("BUTTON"), PCWSTR(wv.as_ptr()),
             WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32), r.left, r.top, r.right - r.left, r.bottom - r.top,
             Some(hwnd), Some(HMENU(id as usize as *mut core::ffi::c_void)), None, None) {
-            let f = make_font(13);
+            let f = make_font(14);
             let _ = SendMessageW(c, WM_SETFONT, Some(WPARAM(f.0 as usize)), Some(LPARAM(1)));
         }
     }
@@ -2664,7 +2694,7 @@ fn draw_pill_button(di: &DRAWITEMSTRUCT, primary: bool) {
         let focused = (di.itemState.0 & ODS_FOCUS.0) != 0;
         let disabled = (di.itemState.0 & ODS_DISABLED.0) != 0;
         let color = if disabled { pal.hover }
-                    else if primary { if pressed { blend(pal.accent, pal.chrome, 72) } else { pal.accent } }
+                    else if primary { if pressed { blend(pal.accent2, pal.chrome, 78) } else { pal.accent2 } }
                     else if pressed { pal.hover } else { pal.field };
         let brush = CreateSolidBrush(color);
         round_fill(di.hDC, rc, rc.bottom - rc.top, brush);
@@ -2684,7 +2714,7 @@ fn draw_pill_button(di: &DRAWITEMSTRUCT, primary: bool) {
         let mut buf = [0u16; 64];
         let n = GetWindowTextW(di.hwndItem, &mut buf);
         let label = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
-        txt(di.hDC, &label, rc, if disabled { pal.text_dim } else if primary { rgb(0xFF,0xFF,0xFF) } else { pal.text }, 13, true, true);
+        txt(di.hDC, &label, rc, if disabled { pal.text_dim } else if primary { rgb(0x1A,0x14,0x04) } else { pal.text }, 14, true, true);
     }
 }
 
@@ -2775,8 +2805,7 @@ fn open_list_window(owner: HWND, kind: i32) {
             wx, wy, ww, wh,
             Some(owner), None, Some(hinst), Some(kind as usize as *const core::ffi::c_void),
         ) { Ok(h) => h, Err(_) => return };
-        let dark: i32 = if theme_dark() {1} else {0};
-        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark as *const i32 as *const core::ffi::c_void, std::mem::size_of::<i32>() as u32);
+        dark_title(hwnd);
         scale_children(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOW);
         let _ = UpdateWindow(hwnd);
@@ -2850,7 +2879,7 @@ unsafe extern "system" fn list_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             mk_title(hwnd, head, sub);
             let (lb_y, lb_h) = if kind == 6 { (88, 204) } else if kind != 2 { (136, 292) } else { (88, 340) };
             if kind != 2 && kind != 6 {
-                if let Ok(e) = CreateWindowExW(WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0), w!("EDIT"), PCWSTR::null(),
+                if let Ok(e) = CreateWindowExW(WINDOW_EX_STYLE::default(), w!("EDIT"), PCWSTR::null(),
                     WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | ES_AUTOHSCROLL as u32),
                     24, 84, 632, 40, Some(hwnd), Some(HMENU(17usize as *mut core::ffi::c_void)), None, None) {
                     let f = make_font(13);
@@ -2859,12 +2888,12 @@ unsafe extern "system" fn list_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     let _ = SendMessageW(e, 0x1501, Some(WPARAM(1)), Some(LPARAM(cue.as_ptr() as isize)));
                 }
             }
-            let lb = match CreateWindowExW(WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0), w!("LISTBOX"), PCWSTR::null(),
+            let lb = match CreateWindowExW(WINDOW_EX_STYLE::default(), w!("LISTBOX"), PCWSTR::null(),
                 WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | LBS_NOTIFY as u32 | WS_VSCROLL.0 | LBS_NOINTEGRALHEIGHT as u32 | LBS_OWNERDRAWFIXED as u32 | LBS_HASSTRINGS as u32),
                 24, lb_y, 632, lb_h, Some(hwnd), Some(HMENU(ID_LIST as usize as *mut core::ffi::c_void)), None, None) {
                 Ok(h) => h, Err(_) => return LRESULT(0),
             };
-            let _ = SendMessageW(lb, LB_SETITEMHEIGHT, Some(WPARAM(0)), Some(LPARAM(sc(if kind == 6 { 46 } else { 52 }) as isize)));
+            let _ = SendMessageW(lb, LB_SETITEMHEIGHT, Some(WPARAM(0)), Some(LPARAM(sc(if kind == 6 { 50 } else { 58 }) as isize)));
             for (label, _) in &items {
                 let wv = wide(label);
                 let _ = SendMessageW(lb, LB_ADDSTRING, Some(WPARAM(0)), Some(LPARAM(wv.as_ptr() as isize)));
@@ -2875,7 +2904,7 @@ unsafe extern "system" fn list_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     let wv=wide(label);
                     if let Ok(cb)=CreateWindowExW(WINDOW_EX_STYLE::default(),w!("BUTTON"),PCWSTR(wv.as_ptr()),WINDOW_STYLE(WS_CHILD.0|WS_VISIBLE.0|BS_AUTOCHECKBOX as u32),24,y,520,26,Some(hwnd),Some(HMENU(id as usize as *mut core::ffi::c_void)),None,None){
                         let _=SendMessageW(cb,BM_SETCHECK,Some(WPARAM(BST_CHECKED.0 as usize)),None);
-                        let f=make_font(12);let _=SendMessageW(cb,WM_SETFONT,Some(WPARAM(f.0 as usize)),Some(LPARAM(1)));
+                        let f=make_font(13);let _=SendMessageW(cb,WM_SETFONT,Some(WPARAM(f.0 as usize)),Some(LPARAM(1)));
                     }
                 }
                 mk_pill_button(hwnd, open_lbl, 10, rr(24, 416, 264, 46));
@@ -3385,7 +3414,7 @@ unsafe extern "system" fn profiles_proc(hwnd:HWND,msg:u32,wp:WPARAM,lp:LPARAM)->
  match msg{
   WM_CREATE=>{
    mk_title(hwnd,"Perfis","Cada perfil tem favoritos, histórico, senhas, extensões e login separados.");
-   let lb=match CreateWindowExW(WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0),w!("LISTBOX"),PCWSTR::null(),
+   let lb=match CreateWindowExW(WINDOW_EX_STYLE::default(),w!("LISTBOX"),PCWSTR::null(),
      WINDOW_STYLE(WS_CHILD.0|WS_VISIBLE.0|LBS_NOTIFY as u32|WS_VSCROLL.0|LBS_NOINTEGRALHEIGHT as u32|LBS_OWNERDRAWFIXED as u32|LBS_HASSTRINGS as u32),
      24,88,632,208,Some(hwnd),Some(HMENU(PF_LIST as usize as *mut core::ffi::c_void)),None,None){Ok(h)=>h,Err(_)=>return LRESULT(0)};
    let _=SendMessageW(lb,LB_SETITEMHEIGHT,Some(WPARAM(0)),Some(LPARAM(sc(52) as isize)));
@@ -3393,7 +3422,7 @@ unsafe extern "system" fn profiles_proc(hwnd:HWND,msg:u32,wp:WPARAM,lp:LPARAM)->
    mk_button(hwnd,"Adicionar perfil",903,rr(238,312,204,46));
    mk_button(hwnd,"Conta Lua",907,rr(452,312,204,46));
    mk_static(hwnd,"Nome do perfil selecionado (ou do novo perfil)",rr(24,376,632,22));
-   if let Ok(e)=CreateWindowExW(WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0),w!("EDIT"),PCWSTR::null(),
+   if let Ok(e)=CreateWindowExW(WINDOW_EX_STYLE::default(),w!("EDIT"),PCWSTR::null(),
      WINDOW_STYLE(WS_CHILD.0|WS_VISIBLE.0|ES_AUTOHSCROLL as u32),24,402,632,42,Some(hwnd),Some(HMENU(PF_NAME as usize as *mut core::ffi::c_void)),None,None){
      let _=SendMessageW(e,WM_SETFONT,Some(WPARAM(make_font(13).0 as usize)),Some(LPARAM(1)));
    }
@@ -3545,7 +3574,7 @@ unsafe extern "system" fn account_proc(hwnd:HWND,msg:u32,wp:WPARAM,lp:LPARAM)->L
    mk_title(hwnd,"Conta Lua Browser",if acc.is_some(){"Você está conectado. Sincronize favoritos, pastas e configurações."}else{"Importe do Chrome primeiro, depois crie sua conta para sincronizar tudo."});
    let fields=[("Nome da pessoa",AC_NAME,acc.as_ref().map(|a|a.name.clone()).unwrap_or_default(),false),("E-mail",AC_EMAIL,acc.as_ref().map(|a|a.email.clone()).unwrap_or_default(),false),("Senha forte: mínimo 8, número, minúscula, maiúscula e símbolo",AC_PASS,String::new(),true),("Código recebido por e-mail",AC_CODE,String::new(),false)];
    let mut y=92;
-   for (label,id,val,pass) in fields{mk_static(hwnd,label,rr(32,y,576,22));let style=if pass{ES_PASSWORD as u32}else{0};let wv=wide(&val);if let Ok(e)=CreateWindowExW(WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0),w!("EDIT"),PCWSTR(wv.as_ptr()),WINDOW_STYLE(WS_CHILD.0|WS_VISIBLE.0|ES_AUTOHSCROLL as u32|style),32,y+26,576,42,Some(hwnd),Some(HMENU(id as usize as *mut core::ffi::c_void)),None,None){let _=SendMessageW(e,WM_SETFONT,Some(WPARAM(make_font(13).0 as usize)),Some(LPARAM(1)));}y+=86;}
+   for (label,id,val,pass) in fields{mk_static(hwnd,label,rr(32,y,576,22));let style=if pass{ES_PASSWORD as u32}else{0};let wv=wide(&val);if let Ok(e)=CreateWindowExW(WINDOW_EX_STYLE::default(),w!("EDIT"),PCWSTR(wv.as_ptr()),WINDOW_STYLE(WS_CHILD.0|WS_VISIBLE.0|ES_AUTOHSCROLL as u32|style),32,y+26,576,42,Some(hwnd),Some(HMENU(id as usize as *mut core::ffi::c_void)),None,None){let _=SendMessageW(e,WM_SETFONT,Some(WPARAM(make_font(13).0 as usize)),Some(LPARAM(1)));}y+=86;}
    let _=mk_check_at(hwnd,"Sincronizar histórico também (só com sua permissão)",AC_HIST,32,y,acc.as_ref().map(|a|a.sync_history).unwrap_or(false));
    mk_button(hwnd,"Criar conta",70,rr(32,y+44,184,48));
    mk_button(hwnd,"Entrar",71,rr(228,y+44,184,48));
@@ -3582,7 +3611,7 @@ unsafe extern "system" fn account_proc(hwnd:HWND,msg:u32,wp:WPARAM,lp:LPARAM)->L
   _=>DefWindowProcW(hwnd,msg,wp,lp)
  }
 }
-fn mk_check_at(hwnd:HWND,label:&str,id:i32,x:i32,y:i32,val:bool)->i32{unsafe{let wv=wide(label);if let Ok(cb)=CreateWindowExW(WINDOW_EX_STYLE::default(),w!("BUTTON"),PCWSTR(wv.as_ptr()),WINDOW_STYLE(WS_CHILD.0|WS_VISIBLE.0|BS_AUTOCHECKBOX as u32),x,y,520,28,Some(hwnd),Some(HMENU(id as usize as *mut core::ffi::c_void)),None,None){let _=SendMessageW(cb,BM_SETCHECK,Some(WPARAM((if val{BST_CHECKED.0}else{BST_UNCHECKED.0})as usize)),None);let _=SendMessageW(cb,WM_SETFONT,Some(WPARAM(make_font(12).0 as usize)),Some(LPARAM(1)));}}y+34}
+fn mk_check_at(hwnd:HWND,label:&str,id:i32,x:i32,y:i32,val:bool)->i32{unsafe{let wv=wide(label);if let Ok(cb)=CreateWindowExW(WINDOW_EX_STYLE::default(),w!("BUTTON"),PCWSTR(wv.as_ptr()),WINDOW_STYLE(WS_CHILD.0|WS_VISIBLE.0|BS_AUTOCHECKBOX as u32),x,y,520,28,Some(hwnd),Some(HMENU(id as usize as *mut core::ffi::c_void)),None,None){let _=SendMessageW(cb,BM_SETCHECK,Some(WPARAM((if val{BST_CHECKED.0}else{BST_UNCHECKED.0})as usize)),None);let _=SendMessageW(cb,WM_SETFONT,Some(WPARAM(make_font(13).0 as usize)),Some(LPARAM(1)));}}y+34}
 
 // ---------------------------------------------------------------- settings
 
@@ -3615,7 +3644,7 @@ const ID_IMPORT_HTML: i32 = 43;
 fn mk_edit(hwnd: HWND, text: &str, id: i32, r: RECT) -> HWND {
     unsafe {
         let wv = wide(text);
-        CreateWindowExW(WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0), w!("EDIT"), PCWSTR(wv.as_ptr()),
+        CreateWindowExW(WINDOW_EX_STYLE::default(), w!("EDIT"), PCWSTR(wv.as_ptr()),
             WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | ES_AUTOHSCROLL as u32),
             r.left, r.top, r.right - r.left, r.bottom - r.top,
             Some(hwnd), Some(HMENU(id as usize as *mut core::ffi::c_void)), None, None).unwrap_or_default()
@@ -3690,7 +3719,7 @@ fn open_settings_window(owner: HWND) {
             mk_static(hwnd, label, rr(28, y, 624, 20));
             let e = mk_edit(hwnd, val, *id, rr(28, y + 24, 624, 40));
             let _ = SendMessageW(e, WM_SETFONT, Some(WPARAM(make_font(13).0 as usize)), Some(LPARAM(1)));
-            y += 78;
+            y += 74;
         }
         let small: [(&str, i32, String); 3] = [
             ("Zoom padrão (%)", ID_ZOOMDEF, format!("{}", (s.zoom_default * 100.0).round() as i32)),
@@ -3703,7 +3732,7 @@ fn open_settings_window(owner: HWND) {
             let e = mk_edit(hwnd, val, *id, rr(x, y + 24, 196, 40));
             let _ = SendMessageW(e, WM_SETFONT, Some(WPARAM(make_font(13).0 as usize)), Some(LPARAM(1)));
         }
-        y += 84;
+        y += 80;
         mk_section(hwnd, "Aparência", rr(28, y, 300, 22));
         y += 28;
         for (i, (id, label, on)) in [(ID_TH0, "Seguir o Windows", s.theme == 0), (ID_TH1, "Claro", s.theme == 1), (ID_TH2, "Escuro", s.theme == 2)].iter().enumerate() {
@@ -3712,7 +3741,7 @@ fn open_settings_window(owner: HWND) {
                 WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_AUTORADIOBUTTON as u32 | if i == 0 { WS_GROUP.0 } else { 0 }), 28 + i as i32 * 214, y, 196, 28,
                 Some(hwnd), Some(HMENU(*id as usize as *mut core::ffi::c_void)), None, None) {
                 let _ = SendMessageW(cb, BM_SETCHECK, Some(WPARAM((if *on { BST_CHECKED.0 } else { BST_UNCHECKED.0 }) as usize)), None);
-                let _ = SendMessageW(cb, WM_SETFONT, Some(WPARAM(make_font(12).0 as usize)), Some(LPARAM(1)));
+                let _ = SendMessageW(cb, WM_SETFONT, Some(WPARAM(make_font(13).0 as usize)), Some(LPARAM(1)));
             }
         }
         y += 44;
@@ -3729,7 +3758,7 @@ fn open_settings_window(owner: HWND) {
                 WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_AUTORADIOBUTTON as u32 | if i == 0 { WS_GROUP.0 } else { 0 }), 28 + i as i32 * 214, y, 196, 28,
                 Some(hwnd), Some(HMENU(*id as usize as *mut core::ffi::c_void)), None, None) {
                 let _ = SendMessageW(cb, BM_SETCHECK, Some(WPARAM((if *on { BST_CHECKED.0 } else { BST_UNCHECKED.0 }) as usize)), None);
-                let _ = SendMessageW(cb, WM_SETFONT, Some(WPARAM(make_font(12).0 as usize)), Some(LPARAM(1)));
+                let _ = SendMessageW(cb, WM_SETFONT, Some(WPARAM(make_font(13).0 as usize)), Some(LPARAM(1)));
             }
         }
         y += 44;
@@ -3743,16 +3772,16 @@ fn open_settings_window(owner: HWND) {
         ];
         for (i, (label, id, val)) in checks.iter().enumerate() {
             let x = 28 + (i % 2) as i32 * 322;
-            let yy = y + (i / 2) as i32 * 36;
+            let yy = y + (i / 2) as i32 * 40;
             let wvl = wide(label);
             if let Ok(cb) = CreateWindowExW(WINDOW_EX_STYLE::default(), w!("BUTTON"), PCWSTR(wvl.as_ptr()),
                 WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | BS_AUTOCHECKBOX as u32 | if i == 0 { WS_GROUP.0 } else { 0 }), x, yy, 310, 28,
                 Some(hwnd), Some(HMENU(*id as usize as *mut core::ffi::c_void)), None, None) {
                 let _ = SendMessageW(cb, BM_SETCHECK, Some(WPARAM((if *val { BST_CHECKED.0 } else { BST_UNCHECKED.0 }) as usize)), None);
-                let _ = SendMessageW(cb, WM_SETFONT, Some(WPARAM(make_font(12).0 as usize)), Some(LPARAM(1)));
+                let _ = SendMessageW(cb, WM_SETFONT, Some(WPARAM(make_font(13).0 as usize)), Some(LPARAM(1)));
             }
         }
-        y += 3 * 36 + 18;
+        y += 3 * 40 + 20;
         mk_button(hwnd, "Salvar", ID_SAVE, rr(28, y, 200, 48));
         mk_button(hwnd, "Cancelar", ID_CANCEL, rr(240, y, 200, 48));
         mk_button(hwnd, "Limpar cookies e cache", ID_CLEARDATA, rr(452, y, 200, 48));
@@ -3964,7 +3993,7 @@ unsafe extern "system" fn extensions_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: 
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, aux as isize);
             mk_title(hwnd, "Extensões", "Nenhuma vem instalada. Você escolhe o que adicionar.");
             mk_static(hwnd, "Na Chrome Web Store, toque em Adicionar ao Lua e confira as permissões aqui. Selecione uma extensão e toque em Abrir popup para usar a janelinha dela.", rr(24, 76, 632, 36));
-            let lb = match CreateWindowExW(WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0), w!("LISTBOX"), PCWSTR::null(),
+            let lb = match CreateWindowExW(WINDOW_EX_STYLE::default(), w!("LISTBOX"), PCWSTR::null(),
                 WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | LBS_NOTIFY as u32 | WS_VSCROLL.0 | LBS_NOINTEGRALHEIGHT as u32 | LBS_OWNERDRAWFIXED as u32 | LBS_HASSTRINGS as u32),
                 24, 122, 632, 320, Some(hwnd), Some(HMENU(ID_LIST as usize as *mut core::ffi::c_void)), None, None) {
                 Ok(h) => h, Err(_) => return LRESULT(0),
@@ -4621,9 +4650,9 @@ fn draw_update_button(di: &DRAWITEMSTRUCT) {
         let color = if disabled {
             rgb(0x3A, 0x41, 0x4D)
         } else if pressed {
-            blend(pal.accent, pal.chrome, 72)
+            blend(pal.accent2, pal.chrome, 78)
         } else {
-            pal.accent
+            pal.accent2
         };
         let brush = CreateSolidBrush(color);
         round_fill(di.hDC, rc, rc.bottom - rc.top, brush);
@@ -4636,7 +4665,7 @@ fn draw_update_button(di: &DRAWITEMSTRUCT) {
             di.hDC,
             &label,
             rc,
-            if disabled { pal.text_dim } else { rgb(0xFF, 0xFF, 0xFF) },
+            if disabled { pal.text_dim } else { rgb(0x1A, 0x14, 0x04) },
             16,
             true,
             true,
@@ -4670,6 +4699,7 @@ unsafe extern "system" fn update_dlg_proc(
                 &dark as *const i32 as *const core::ffi::c_void,
                 std::mem::size_of::<i32>() as u32,
             );
+            round_corners(hwnd);
             mk_update_static(hwnd, "Atualização obrigatória", ID_UPDATE_TITLE, rr(88, 24, 448, 32), 24, true);
             let subtitle = format!(
                 "Nova versão {} disponível  •  você está na {}",
@@ -4905,7 +4935,7 @@ fn draw_permission_button(di: &DRAWITEMSTRUCT, primary: bool) {
         let _ = DeleteObject(bg.into());
         let pressed = (di.itemState.0 & ODS_SELECTED.0) != 0;
         let color = if primary {
-            if pressed { blend(pal.accent, pal.chrome, 72) } else { pal.accent }
+            if pressed { blend(pal.accent2, pal.chrome, 78) } else { pal.accent2 }
         } else if pressed {
             pal.hover
         } else {
@@ -4939,7 +4969,7 @@ fn draw_permission_button(di: &DRAWITEMSTRUCT, primary: bool) {
             di.hDC,
             &label,
             rc,
-            if primary { rgb(0xFF, 0xFF, 0xFF) } else { pal.text },
+            if primary { rgb(0x1A, 0x14, 0x04) } else { pal.text },
             15,
             true,
             true,
@@ -4992,6 +5022,7 @@ unsafe extern "system" fn permission_dlg_proc(
                 &dark as *const i32 as *const core::ffi::c_void,
                 std::mem::size_of::<i32>() as u32,
             );
+            round_corners(hwnd);
             LRESULT(0)
         }
         WM_PAINT => {
@@ -6265,16 +6296,16 @@ fn main() {
             WINDOW_STYLE(WS_CHILD.0 | LBS_OWNERDRAWFIXED as u32 | LBS_HASSTRINGS as u32),
             0, 0, 10, 10, Some(hwnd), Some(HMENU(ID_SUG as usize as *mut core::ffi::c_void)), None, None,
         ) { Ok(h) => h, Err(_) => HWND::default() };
-        let _ = SendMessageW(sug, WM_SETFONT, Some(WPARAM(make_font(12).0 as usize)), Some(LPARAM(1)));
+        let _ = SendMessageW(sug, WM_SETFONT, Some(WPARAM(make_font(13).0 as usize)), Some(LPARAM(1)));
         let _ = ShowWindow(sug, SW_HIDE);
 
         // barra de busca na pagina (Ctrl+F), escondida
         let fe = match CreateWindowExW(
-            WINDOW_EX_STYLE(WS_EX_CLIENTEDGE.0), w!("EDIT"), PCWSTR::null(),
+            WINDOW_EX_STYLE::default(), w!("EDIT"), PCWSTR::null(),
             WINDOW_STYLE(WS_CHILD.0 | ES_AUTOHSCROLL as u32),
             0, 0, 200, 28, Some(hwnd), Some(HMENU(ID_FINDEDIT as usize as *mut core::ffi::c_void)), None, None,
         ) { Ok(h) => h, Err(_) => HWND::default() };
-        let _ = SendMessageW(fe, WM_SETFONT, Some(WPARAM(make_font(12).0 as usize)), Some(LPARAM(1)));
+        let _ = SendMessageW(fe, WM_SETFONT, Some(WPARAM(make_font(13).0 as usize)), Some(LPARAM(1)));
         let mk_btn = |id: i32, label: &str, x: i32| {
             let t = wide(label);
             CreateWindowExW(
