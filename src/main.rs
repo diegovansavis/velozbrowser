@@ -2790,7 +2790,7 @@ fn open_list_window(owner: HWND, kind: i32) {
         let wv = wide(title);
         if focus_existing_title(cls, Some(PCWSTR(wv.as_ptr()))) { return; }
         // área útil desejada; o tamanho externo soma título e bordas
-        let (cw, ch) = (680, if kind==6{600}else if kind==3||kind==2{590}else{530});
+        let (cw, ch) = (680, if kind==6{640}else if kind==3||kind==2{590}else{530});
         let (ww, wh) = outer_size(WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, WINDOW_EX_STYLE(WS_EX_TOOLWINDOW.0), cw, ch);
         // Centralizada na janela do Lua (ou na area de trabalho), nunca no canto.
         let mut area = RECT::default();
@@ -2873,7 +2873,7 @@ unsafe extern "system" fn list_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 3 => ("Favoritos", "Sua barra de favoritos, com pastas. Clique duas vezes para abrir."),
                 4 => ("Senhas salvas", "Guardadas só neste PC, protegidas pelo Windows."),
                 5 => ("Permissões dos sites", "Microfone, câmera, localização e notificações por site."),
-                6 => ("Importar de outro navegador", "Login no Google não sincroniza o navegador. Senhas não são importadas."),
+                6 => ("Importar de outro navegador", "Login no Google não sincroniza o navegador. Senhas importadas ficam só neste PC, protegidas pelo Windows."),
                 _ => ("Downloads", "Arquivos baixados direto na pasta Downloads do Windows."),
             };
             mk_title(hwnd, head, sub);
@@ -2900,20 +2900,22 @@ unsafe extern "system" fn list_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             }
             let (open_lbl, extra_lbl) = match kind {1=>("Abrir","Limpar histórico"),3=>("Abrir","Remover favorito"),4=>("Abrir site","Remover senha"),5=>("Abrir site","Remover permissão"),6=>("Importar selecionado","Agora não"),_=>("Abrir arquivo","Abrir pasta")};
             if kind == 6 {
-                for (id,label,y) in [(20,"Favoritos da barra (ordem e pastas)",308),(21,"Histórico",340),(22,"Mecanismo de pesquisa",372)] {
+                for (id,label,y) in [(20,"Favoritos da barra (ordem e pastas)",308),(21,"Histórico",340),(22,"Mecanismo de pesquisa",372),(26,"Senhas salvas (só neste PC, protegidas pelo Windows)",404)] {
                     let wv=wide(label);
                     if let Ok(cb)=CreateWindowExW(WINDOW_EX_STYLE::default(),w!("BUTTON"),PCWSTR(wv.as_ptr()),WINDOW_STYLE(WS_CHILD.0|WS_VISIBLE.0|BS_AUTOCHECKBOX as u32),24,y,520,26,Some(hwnd),Some(HMENU(id as usize as *mut core::ffi::c_void)),None,None){
                         let _=SendMessageW(cb,BM_SETCHECK,Some(WPARAM(BST_CHECKED.0 as usize)),None);
                         let f=make_font(13);let _=SendMessageW(cb,WM_SETFONT,Some(WPARAM(f.0 as usize)),Some(LPARAM(1)));
                     }
                 }
-                mk_pill_button(hwnd, open_lbl, 10, rr(24, 416, 264, 46));
-                mk_pill_button(hwnd, extra_lbl, 11, rr(300, 416, 172, 46));
-                mk_pill_button(hwnd, "Fechar", 12, rr(484, 416, 172, 46));
-                mk_pill_button(hwnd, "Copiar log de erro", 23, rr(24, 474, 310, 46));
-                mk_pill_button(hwnd, "Importar HTML do Chrome", 24, rr(346, 474, 310, 46));
+                mk_pill_button(hwnd, open_lbl, 10, rr(24, 448, 264, 46));
+                mk_pill_button(hwnd, extra_lbl, 11, rr(300, 448, 172, 46));
+                mk_pill_button(hwnd, "Fechar", 12, rr(484, 448, 172, 46));
+                mk_pill_button(hwnd, "Copiar log de erro", 23, rr(24, 506, 204, 46));
+                mk_pill_button(hwnd, "Importar HTML", 24, rr(238, 506, 204, 46));
+                mk_pill_button(hwnd, "Importar senhas CSV", 25, rr(452, 506, 204, 46));
                 let lb2=GetDlgItem(Some(hwnd),ID_LIST).unwrap_or_default();
                 let _=SendMessageW(lb2,LB_SETCURSEL,Some(WPARAM(0)),None);
+                update_password_checkbox(hwnd);
             } else {
                 let by = lb_y + lb_h + 16;
                 mk_button(hwnd, open_lbl, 10, rr(24, by, 204, 46));
@@ -2951,6 +2953,8 @@ unsafe extern "system" fn list_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                         10 => { import_selected_browser(hwnd); }
                         23 => { copy_import_log(hwnd); }
                         24 => { import_html_ui(hwnd); }
+                        25 => { import_passwords_csv_ui(hwnd); }
+                        _ if id == ID_LIST && notif == LBN_SELCHANGE as i32 => { update_password_checkbox(hwnd); }
                         11 | 12 => {
                             let mut st=store::load_settings();
                             if !st.browser_import_done { st.browser_import_prompt_version=store::IMPORT_PROMPT_VERSION; store::save_settings(&st); }
@@ -3247,6 +3251,36 @@ fn copy_import_log(hwnd:HWND){unsafe{
     if OpenClipboard(Some(hwnd)).is_ok(){let _=EmptyClipboard();let wv=wide(&text);if let Ok(h)=GlobalAlloc(GMEM_MOVEABLE,wv.len()*2){let ptr=GlobalLock(h) as *mut u16;std::ptr::copy_nonoverlapping(wv.as_ptr(),ptr,wv.len());let _=GlobalUnlock(h);copied=SetClipboardData(13,Some(HANDLE(h.0))).is_ok();}let _=CloseClipboard();}
     show_dark_message(hwnd,"Log de erro — Lua Browser","Log de erro",if copied{"Log copiado, sem títulos, URLs ou senhas.\r\nCole para enviar."}else{"Não consegui copiar o log de erro."},copied);
 }}
+
+/// Senhas só importam de perfil Chromium (Chrome/Brave/Edge).
+/// Firefox/IE: opção desmarcada e desligada, sem fingir.
+fn update_password_checkbox(hwnd:HWND){unsafe{
+    let cb=GetDlgItem(Some(hwnd),26).unwrap_or_default();
+    if cb.is_invalid(){return;}
+    let sel=SendMessageW(GetDlgItem(Some(hwnd),ID_LIST).unwrap_or_default(),LB_GETCURSEL,None,None).0 as i32;
+    let supported=list_aux(hwnd).map(|aux|{
+        sel>=0 && (&(*aux).sources).get(sel as usize).map(|s|store::import_passwords_supported(s)).unwrap_or(false)
+    }).unwrap_or(false);
+    if !supported{let _=SendMessageW(cb,BM_SETCHECK,Some(WPARAM(0)),None);}
+    let _=EnableWindow(cb,supported);
+}}
+fn import_passwords_csv_ui(hwnd:HWND){
+    // Caminho reserva quando a protecao nova do Chrome bloqueia a
+    // leitura direta: arquivo exportado pelo proprio Chrome. O Lua
+    // le uma vez, nao guarda copia e manda apagar o arquivo depois.
+    let Some(path)=pick_file_title(hwnd,"Escolha o CSV de senhas exportado pelo Chrome")else{return};
+    match std::fs::read_to_string(&path){
+        Ok(text)=>{
+            let r=store::import_passwords_csv_text(&text);
+            if r.total()==0{
+                show_dark_message(hwnd,"Senhas — Lua Browser","Nenhuma senha importada","Não achei senhas nesse arquivo. Exporte pelo Chrome em Senhas e preenchimento automático, depois tente de novo.\r\nApague o arquivo CSV: ele tem suas senhas em texto aberto.",false);
+            }else{
+                show_dark_message(hwnd,"Senhas — Lua Browser","Senhas importadas",&format!("Senhas novas: {}  •  Atualizadas: {}  •  Ignoradas: {}.\r\nElas ficam só neste PC, protegidas pelo Windows.\r\nApague agora o arquivo CSV: ele tem suas senhas em texto aberto.",r.imported,r.updated,r.ignored),true);
+            }
+        }
+        Err(_)=>show_dark_message(hwnd,"Senhas — Lua Browser","Não consegui ler o arquivo","Não consegui ler esse arquivo CSV. Confira se ele veio da exportação de senhas do Chrome.",false),
+    }
+}
 fn import_selected_browser(hwnd:HWND){unsafe{
     let sel=SendMessageW(GetDlgItem(Some(hwnd),ID_LIST).unwrap_or_default(),LB_GETCURSEL,None,None).0 as i32;
     let Some(aux)=list_aux(hwnd)else{return};
@@ -3254,17 +3288,23 @@ fn import_selected_browser(hwnd:HWND){unsafe{
         show_dark_message(hwnd,"Importar — Lua Browser","Escolha um navegador","Escolha um navegador da lista para importar.",false);return;
     }
     let src=(&(*aux).sources)[sel as usize].clone();
-    let opt=store::ImportOptions{favorites:check_val(hwnd,20),history:check_val(hwnd,21),search_engine:check_val(hwnd,22)};
-    if !opt.favorites && !opt.history && !opt.search_engine{
+    let opt=store::ImportOptions{favorites:check_val(hwnd,20),history:check_val(hwnd,21),search_engine:check_val(hwnd,22),passwords:check_val(hwnd,26)};
+    if !opt.favorites && !opt.history && !opt.search_engine && !opt.passwords{
         show_dark_message(hwnd,"Importar — Lua Browser","Marque uma opção","Marque pelo menos uma opção para importar.",false);return;
     }
     match store::import_from_source(&src,opt){
         Ok(r)=>{
             let owner=owner_window(hwnd);
             if let Some(b)=browser_ptr(owner){(*b).favs=store::load_favorites();(*b).settings=store::load_settings();refresh_chrome(&mut *b);}
-            let body=format!("Importado do {}.\r\nFavoritos na barra: {}  •  Histórico: {}  •  Buscador: {}.\r\nSenhas não foram importadas.",src.name,r.favorites,r.history,if r.search_engine{"importado"}else{"mantido"});
+            let mut body=format!("Importado do {}.\r\nFavoritos na barra: {}  •  Histórico: {}  •  Buscador: {}.",src.name,r.favorites,r.history,if r.search_engine{"importado"}else{"mantido"});
+            if opt.passwords{
+                body+=&format!("\r\nSenhas novas: {}  •  Atualizadas: {}  •  Ignoradas: {}.\r\nElas ficam só neste PC, protegidas pelo Windows.",r.passwords.imported,r.passwords.updated,r.passwords.ignored);
+                if r.passwords.blocked>0{
+                    body+=&format!("\r\n{} senha(s) o Chrome protegeu de um jeito novo e não deu para ler direto. Exporte pelo Chrome em Senhas e preenchimento automático e use o botão Importar senhas CSV desta tela. Depois apague o arquivo.",r.passwords.blocked);
+                }
+            }
             show_dark_message(hwnd,"Importação concluída — Lua Browser","Importação concluída",&body,true);
-            let _=DestroyWindow(hwnd);
+            if !(opt.passwords&&r.passwords.blocked>0){let _=DestroyWindow(hwnd);}
         }
         Err(e)=>{show_dark_message(hwnd,"Importar — Lua Browser","Não consegui importar",&format!("Não consegui importar do {}: {e}",src.name),false);}
     }
@@ -3280,9 +3320,10 @@ fn import_chrome_ui(hwnd:HWND){
     let owner=owner_window(hwnd);
     import_browser_ui(if owner.is_invalid(){hwnd}else{owner});
 }
-fn pick_file(owner:HWND)->Option<std::path::PathBuf>{
+fn pick_file(owner:HWND)->Option<std::path::PathBuf>{pick_file_title(owner,"Escolha o arquivo HTML de favoritos")}
+fn pick_file_title(owner:HWND,title_text:&str)->Option<std::path::PathBuf>{
  use windows::Win32::UI::Shell::{FileOpenDialog,IFileOpenDialog,SIGDN_FILESYSPATH,FOS_FORCEFILESYSTEM};
- unsafe{let dlg:IFileOpenDialog=CoCreateInstance(&FileOpenDialog,None,CLSCTX_INPROC_SERVER).ok()?;let _=dlg.SetOptions(FOS_FORCEFILESYSTEM);let title=wide("Escolha o arquivo HTML de favoritos");let _=dlg.SetTitle(PCWSTR(title.as_ptr()));dlg.Show(Some(owner)).ok()?;let item=dlg.GetResult().ok()?;let pw=item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;let text=pw.to_string().ok();CoTaskMemFree(Some(pw.0 as *const core::ffi::c_void));text.map(std::path::PathBuf::from)}
+ unsafe{let dlg:IFileOpenDialog=CoCreateInstance(&FileOpenDialog,None,CLSCTX_INPROC_SERVER).ok()?;let _=dlg.SetOptions(FOS_FORCEFILESYSTEM);let title=wide(title_text);let _=dlg.SetTitle(PCWSTR(title.as_ptr()));dlg.Show(Some(owner)).ok()?;let item=dlg.GetResult().ok()?;let pw=item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;let text=pw.to_string().ok();CoTaskMemFree(Some(pw.0 as *const core::ffi::c_void));text.map(std::path::PathBuf::from)}
 }
 fn import_html_ui(hwnd:HWND){if let Some(path)=pick_file(hwnd){match std::fs::read_to_string(&path){Ok(text)=>{let n=store::merge_favorites(store::parse_bookmarks_html(&text));let mut st=store::load_settings();st.browser_import_done=true;st.browser_import_prompt_version=store::IMPORT_PROMPT_VERSION;st.chrome_import_prompted=true;store::save_settings(&st);unsafe{if let Some(b)=browser_ptr(owner_window(hwnd)){(*b).favs=store::load_favorites();(*b).settings=store::load_settings();refresh_chrome(&mut *b);}show_dark_message(hwnd,"Favoritos — Lua Browser","Importação concluída",&format!("Favoritos HTML importados.\r\nTotal na barra: {n}, sem duplicar."),true);}}Err(e)=>show_dark_message(hwnd,"Favoritos — Lua Browser","Não consegui ler o arquivo",&format!("Não consegui ler o arquivo HTML: {e}"),false)}}}
 fn edit_favorite_ui(hwnd:HWND){unsafe{

@@ -738,9 +738,9 @@ pub struct ImportSource {
     pub favorite_count: usize,
 }
 #[derive(Clone, Copy, Default)]
-pub struct ImportOptions { pub favorites: bool, pub history: bool, pub search_engine: bool }
+pub struct ImportOptions { pub favorites: bool, pub history: bool, pub search_engine: bool, pub passwords: bool }
 #[derive(Clone, Copy, Default, Debug)]
-pub struct ImportResult { pub favorites: usize, pub history: usize, pub search_engine: bool }
+pub struct ImportResult { pub favorites: usize, pub history: usize, pub search_engine: bool, pub passwords: PasswordImportOutcome }
 
 fn env_path(name:&str)->PathBuf{PathBuf::from(std::env::var(name).unwrap_or_default())}
 // Chrome novo guarda favoritos da conta Google em "AccountBookmarks",
@@ -1235,15 +1235,16 @@ pub fn chromium_favicons()->Vec<(String,Vec<u8>)>{
 }
 pub fn import_from_source(src:&ImportSource,opt:ImportOptions)->Result<ImportResult,String>{
     let mut result=ImportResult::default();
-    if opt.favorites{let favs=source_favorites(src)?;if favs.is_empty(){return Err(format!("{} nao tem favoritos na barra para importar",src.name));}result.favorites=merge_favorites(favs);{let hosts:std::collections::HashSet<String>=load_favorites().iter().filter_map(|f|f.url.split('/').nth(2).map(|h|h.to_ascii_lowercase())).collect();for (url,bytes) in chromium_favicons(){if url.split('/').nth(2).map(|h|hosts.contains(&h.to_ascii_lowercase())).unwrap_or(false){crate::favicon::seed_icon(&url,bytes);}}}}
+    if opt.favorites{let favs=source_favorites(src)?;if favs.is_empty()&&!opt.passwords&&!opt.history{return Err(format!("{} nao tem favoritos na barra para importar",src.name));}result.favorites=merge_favorites(favs);{let hosts:std::collections::HashSet<String>=load_favorites().iter().filter_map(|f|f.url.split('/').nth(2).map(|h|h.to_ascii_lowercase())).collect();for (url,bytes) in chromium_favicons(){if url.split('/').nth(2).map(|h|hosts.contains(&h.to_ascii_lowercase())).unwrap_or(false){crate::favicon::seed_icon(&url,bytes);}}}}
     if opt.history{result.history=merge_history(source_history(src));}
+    if opt.passwords{result.passwords=import_passwords_from_source(src);}
     if opt.search_engine{if let Some(t)=source_search_engine(src){let mut s=load_settings();s.search_engine=t;save_settings(&s);result.search_engine=true;}}
     let mut s=load_settings();s.browser_import_done=true;s.browser_import_prompt_version=IMPORT_PROMPT_VERSION;s.browser_import_source=src.name.clone();s.chrome_auto_imported=true;s.chrome_import_prompted=true;save_settings(&s);
     Ok(result)
 }
 pub fn import_chrome_favorites()->Result<usize,String>{
     let src=detect_import_sources().into_iter().find(|s|s.id=="chrome").ok_or("Chrome nao encontrado neste PC")?;
-    Ok(import_from_source(&src,ImportOptions{favorites:true,history:false,search_engine:false})?.favorites)
+    Ok(import_from_source(&src,ImportOptions{favorites:true,history:false,search_engine:false,passwords:false})?.favorites)
 }
 pub fn parse_bookmarks_html(text:&str)->Vec<Favorite>{
     let mut out=Vec::new();let low=text.to_lowercase();let mut pos=0;
@@ -1387,6 +1388,61 @@ mod import_tests{
         assert_eq!(merged.len(),2);
     }
     #[test]fn html_import(){let f=parse_bookmarks_html("<A HREF=\"https://x.example\">X</A>");assert_eq!(f[0].title,"X");}
+    #[test]fn chromium_v10_synthetic_decrypts_and_v20_blocks(){
+        use aes_gcm::{Aes256Gcm,KeyInit,Nonce,aead::Aead};
+        let key=[7u8;32];let nonce=[3u8;12];
+        let cipher=Aes256Gcm::new_from_slice(&key).unwrap();
+        let ct=cipher.encrypt(Nonce::from_slice(&nonce),b"senha-de-teste".as_ref()).unwrap();
+        let mut blob=b"v10".to_vec();blob.extend_from_slice(&nonce);blob.extend_from_slice(&ct);
+        assert_eq!(decrypt_chromium_password(&blob,Some(&key)).unwrap(),b"senha-de-teste");
+        // chave errada e blob corrompido nao inventam senha
+        assert_eq!(decrypt_chromium_password(&blob,Some(&[9u8;32])),Err(ChromiumPwError::Ignored));
+        assert_eq!(decrypt_chromium_password(b"v10curto",Some(&key)),Err(ChromiumPwError::Ignored));
+        // protecao nova do Chrome: bloqueado, sem burlar; sem chave tambem
+        let mut v20=b"v20".to_vec();v20.extend_from_slice(&blob[3..]);
+        assert_eq!(decrypt_chromium_password(&v20,Some(&key)),Err(ChromiumPwError::Blocked));
+        assert_eq!(decrypt_chromium_password(&blob,None),Err(ChromiumPwError::Blocked));
+        assert_eq!(decrypt_chromium_password(b"",Some(&key)),Err(ChromiumPwError::Ignored));
+    }
+    #[test]fn password_csv_quoted_and_origin_rules(){
+        let csv="name,url,username,password,note\r\n\"Banco, SA\",\"https://Banco.Example/login?x=1\",\"diego\",\"p@ss,\"\"com\"\" virgula\",\"nota\"\r\nSem usuario,https://sem.example,,abc,\r\nApp,android://com.exemplo,user,abc,\r\nVazia,https://vazia.example,user,,\r\nQuebrada,sem-url,user,abc,\r\n";
+        let v=parse_password_csv(csv);
+        assert_eq!(v.len(),2);
+        assert_eq!(v[0].0,"https://banco.example");
+        assert_eq!(v[0].1,"diego");
+        assert_eq!(v[0].2,b"p@ss,\"com\" virgula");
+        assert_eq!(v[1].1,"");
+        assert!(parse_password_csv("lixo,sem,cabecalho\n1,2,3").is_empty());
+        assert_eq!(normalize_origin("https://user@Loja.Example:8443/a"),Some("https://loja.example:8443".into()));
+        assert_eq!(normalize_origin("ftp://loja.example"),None);
+    }
+    #[test]fn merge_passwords_dedupes_updates_and_ignores(){
+        // cofre de mentira: "criptografia" de teste e so prefixo
+        let enc=|p:&[u8]|Some(format!("enc:{}",String::from_utf8_lossy(p)));
+        let dec=|p:&SavedPassword|p.secret_b64.strip_prefix("enc:").map(|s|s.as_bytes().to_vec());
+        let existing=vec![
+            SavedPassword{origin:"https://a.example".into(),username:"diego".into(),secret_b64:"enc:velha".into()},
+            SavedPassword{origin:"https://b.example".into(),username:"diego".into(),secret_b64:"enc:igual".into()},
+        ];
+        let entries=vec![
+            ("https://a.example".into(),"diego".into(),b"nova".to_vec()),
+            ("https://b.example".into(),"diego".into(),b"igual".to_vec()),
+            ("https://c.example".into(),"".into(),b"sem-usuario".to_vec()),
+            ("https://d.example".into(),"diego".into(),Vec::new()),
+        ];
+        let (vault,out)=merge_password_entries(existing,entries,enc,dec);
+        assert_eq!(out,PasswordImportOutcome{imported:1,updated:1,ignored:2,blocked:0});
+        assert_eq!(vault.len(),3);
+        assert_eq!(vault[0].secret_b64,"enc:nova");
+    }
+    #[test]fn password_import_unsupported_source_blocks(){
+        let src=ImportSource{id:"ie".into(),name:"Internet Explorer".into(),profile:String::new(),
+            kind:ImportKind::InternetExplorer,path:PathBuf::from("x"),paths:vec![],
+            profile_dir:PathBuf::from("x"),favorite_count:0};
+        assert!(!import_passwords_supported(&src));
+        assert_eq!(import_passwords_from_source(&src).blocked,1);
+    }
+
 }
 
 // ---------------------------------------------------------------- permissoes por site
@@ -1402,6 +1458,222 @@ pub struct SavedPassword{pub origin:String,pub username:String,pub secret_b64:St
 pub fn load_passwords()->Vec<SavedPassword>{read_json("passwords.json")}
 pub fn save_password_entry(origin:&str,username:&str,secret_b64:&str){let mut v=load_passwords();v.retain(|p|!(p.origin==origin&&p.username==username));v.push(SavedPassword{origin:origin.into(),username:username.into(),secret_b64:secret_b64.into()});write_json("passwords.json",&v);}
 pub fn remove_password(origin:&str,username:&str){let mut v=load_passwords();v.retain(|p|!(p.origin==origin&&p.username==username));write_json("passwords.json",&v);}
+// ---------------------------------------------------------------- importar senhas (Chromium/CSV)
+// Senha importada fica só neste PC, no cofre do perfil Lua atual
+// protegido pelo Windows (DPAPI), igual à senha salva ao logar.
+// Nunca vai para log, rede, Conta Lua ou sincronização. A leitura do
+// perfil Chromium é somente leitura, em cópia temporária apagada no
+// fim, e a proteção nova do Chrome (v20/app-bound) não é burlada:
+// entrada v20 conta como bloqueada e o caminho é o CSV exportado
+// pelo próprio Chrome.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct PasswordImportOutcome {
+    pub imported: usize,
+    pub updated: usize,
+    pub ignored: usize,
+    pub blocked: usize,
+}
+impl PasswordImportOutcome {
+    pub fn total(&self) -> usize { self.imported + self.updated }
+}
+
+/// Origem exata (esquema + host + porta) de uma URL http/https.
+/// Qualquer outra coisa (android://, texto solto) não importa.
+pub fn normalize_origin(url: &str) -> Option<String> {
+    let url = url.trim();
+    let (scheme, rest) = url.split_once("://")?;
+    let scheme = scheme.to_ascii_lowercase();
+    if scheme != "http" && scheme != "https" { return None; }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit('@').next().unwrap_or("");
+    if authority.is_empty() || authority.chars().any(|c| c.is_whitespace()) { return None; }
+    Some(format!("{scheme}://{}", authority.to_ascii_lowercase()))
+}
+
+fn zeroize(v: &mut [u8]) { for b in v.iter_mut() { *b = 0; } }
+
+/// Junta senhas importadas ao cofre atual sem duplicar: mesmo
+/// site+usuário com a mesma senha é ignorado, com senha diferente
+/// atualiza, novo entra. `encrypt`/`decrypt_existing` são o DPAPI
+/// em produção e funções de teste nos testes sintéticos.
+fn merge_password_entries(
+    mut existing: Vec<SavedPassword>,
+    entries: Vec<(String, String, Vec<u8>)>,
+    encrypt: impl Fn(&[u8]) -> Option<String>,
+    decrypt_existing: impl Fn(&SavedPassword) -> Option<Vec<u8>>,
+) -> (Vec<SavedPassword>, PasswordImportOutcome) {
+    let mut out = PasswordImportOutcome::default();
+    for (origin, username, mut plain) in entries {
+        let username = username.trim().to_string();
+        if plain.is_empty() { out.ignored += 1; continue; }
+        if let Some(pos) = existing.iter().position(|p| p.origin == origin && p.username == username) {
+            let same = decrypt_existing(&existing[pos]).map(|d| d == plain).unwrap_or(false);
+            if same { out.ignored += 1; }
+            else if let Some(enc) = encrypt(&plain) {
+                existing[pos].secret_b64 = enc;
+                out.updated += 1;
+            } else { out.ignored += 1; }
+        } else if let Some(enc) = encrypt(&plain) {
+            existing.push(SavedPassword { origin, username, secret_b64: enc });
+            out.imported += 1;
+        } else { out.ignored += 1; }
+        zeroize(&mut plain);
+    }
+    (existing, out)
+}
+
+fn merge_imported_passwords(entries: Vec<(String, String, Vec<u8>)>) -> PasswordImportOutcome {
+    let (vault, outcome) = merge_password_entries(
+        load_passwords(),
+        entries,
+        |plain| crate::tab::dpapi(plain, true).map(|enc| crate::tab::b64_encode(&enc)),
+        |p| crate::tab::dpapi(&crate::tab::b64_decode(&p.secret_b64), false),
+    );
+    write_json("passwords.json", &vault);
+    outcome
+}
+
+#[derive(Debug, PartialEq)]
+enum ChromiumPwError { Blocked, Ignored }
+
+/// Descriptografa uma senha do Chromium: v10/v11 é AES-256-GCM com a
+/// chave do "Local State" (desprotegida via DPAPI no mesmo usuário
+/// Windows); formato antigo sem prefixo é DPAPI direto. v20
+/// (app-bound) é bloqueado de propósito, sem burlar.
+fn decrypt_chromium_password(blob: &[u8], key: Option<&[u8]>) -> Result<Vec<u8>, ChromiumPwError> {
+    if blob.is_empty() { return Err(ChromiumPwError::Ignored); }
+    if blob.starts_with(b"v20") { return Err(ChromiumPwError::Blocked); }
+    if blob.starts_with(b"v10") || blob.starts_with(b"v11") {
+        let key = key.ok_or(ChromiumPwError::Blocked)?;
+        if key.len() != 32 || blob.len() < 3 + 12 + 16 { return Err(ChromiumPwError::Ignored); }
+        use aes_gcm::{Aes256Gcm, KeyInit, Nonce, aead::Aead};
+        let cipher = Aes256Gcm::new_from_slice(key).map_err(|_| ChromiumPwError::Ignored)?;
+        return cipher.decrypt(Nonce::from_slice(&blob[3..15]), &blob[15..])
+            .map_err(|_| ChromiumPwError::Ignored);
+    }
+    crate::tab::dpapi(blob, false).ok_or(ChromiumPwError::Blocked)
+}
+
+/// Chave AES do perfil Chromium: "Local State" na pasta pai do perfil
+/// (ou um nível acima, em perfil aninhado/portátil), campo
+/// os_crypt.encrypted_key em base64 com prefixo DPAPI.
+fn chromium_password_key(profile_dir: &std::path::Path) -> Option<Vec<u8>> {
+    let mut dir = Some(profile_dir.to_path_buf());
+    for _ in 0..3 {
+        let d = dir?;
+        if let Ok(text) = fs::read_to_string(d.join("Local State")) {
+            if let Ok(j) = serde_json::from_str::<serde_json::Value>(&text) {
+                if let Some(enc) = j.pointer("/os_crypt/encrypted_key").and_then(|x| x.as_str()) {
+                    let raw = crate::tab::b64_decode(enc);
+                    let raw = raw.strip_prefix(b"DPAPI").unwrap_or(&raw);
+                    if let Some(key) = crate::tab::dpapi(raw, false) {
+                        if key.len() == 32 { return Some(key); }
+                    }
+                }
+            }
+        }
+        dir = d.parent().map(|p| p.to_path_buf());
+    }
+    None
+}
+
+pub fn import_passwords_supported(src: &ImportSource) -> bool {
+    src.kind == ImportKind::Chromium
+}
+
+/// Lê as senhas do perfil Chromium selecionado ("Login Data" e
+/// "Login Data For Account") em cópia temporária somente leitura e
+/// grava no cofre do perfil Lua atual. Chrome aberto não trava nem é
+/// alterado; temporário é apagado pelo with_sqlite_copy.
+fn import_passwords_from_source(src: &ImportSource) -> PasswordImportOutcome {
+    let mut outcome = PasswordImportOutcome::default();
+    if !import_passwords_supported(src) { outcome.blocked += 1; return outcome; }
+    let mut key = chromium_password_key(&src.profile_dir);
+    let mut entries: Vec<(String, String, Vec<u8>)> = Vec::new();
+    let mut any_file = false;
+    for name in ["Login Data", "Login Data For Account"] {
+        let path = src.profile_dir.join(name);
+        if !path.is_file() { continue; }
+        any_file = true;
+        let rows = with_sqlite_copy(&path, |conn| {
+            let sql = "SELECT origin_url, username_value, password_value FROM logins WHERE blacklisted_by_user = 0";
+            let mut stmt = conn.prepare(sql)
+                .or_else(|_| conn.prepare("SELECT origin_url, username_value, password_value FROM logins"))
+                .map_err(|e| e.to_string())?;
+            let rows = stmt.query_map([], |r| Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1).unwrap_or_default(),
+                r.get::<_, Vec<u8>>(2).unwrap_or_default(),
+            ))).map_err(|e| e.to_string())?;
+            let mut o = Vec::new();
+            for r in rows { o.push(r.map_err(|e| e.to_string())?); }
+            Ok(o)
+        }).unwrap_or_default();
+        for (url, username, blob) in rows {
+            let Some(origin) = normalize_origin(&url) else { outcome.ignored += 1; continue };
+            match decrypt_chromium_password(&blob, key.as_deref()) {
+                Ok(plain) if !plain.is_empty() => entries.push((origin, username, plain)),
+                Ok(_) => outcome.ignored += 1,
+                Err(ChromiumPwError::Blocked) => outcome.blocked += 1,
+                Err(ChromiumPwError::Ignored) => outcome.ignored += 1,
+            }
+        }
+    }
+    if !any_file { outcome.blocked += 1; }
+    if let Some(k) = key.as_mut() { zeroize(k); }
+    let merged = merge_imported_passwords(entries);
+    outcome.imported = merged.imported;
+    outcome.updated = merged.updated;
+    outcome.ignored += merged.ignored;
+    outcome
+}
+
+/// CSV exportado pelo próprio Chrome (name,url,username,password,note),
+/// com aspas, vírgulas e aspas escapadas dentro dos campos.
+pub fn parse_password_csv(text: &str) -> Vec<(String, String, Vec<u8>)> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    let mut row: Vec<String> = Vec::new();
+    let mut field = String::new();
+    let mut chars = text.chars().peekable();
+    let mut in_quotes = false;
+    while let Some(c) = chars.next() {
+        if in_quotes {
+            if c == '"' {
+                if chars.peek() == Some(&'"') { chars.next(); field.push('"'); }
+                else { in_quotes = false; }
+            } else { field.push(c); }
+        } else {
+            match c {
+                '"' if field.is_empty() => in_quotes = true,
+                ',' => row.push(std::mem::take(&mut field)),
+                '\r' => {}
+                '\n' => { row.push(std::mem::take(&mut field)); rows.push(std::mem::take(&mut row)); }
+                _ => field.push(c),
+            }
+        }
+    }
+    if !field.is_empty() || !row.is_empty() { row.push(field); rows.push(row); }
+    let Some(header) = rows.first() else { return Vec::new() };
+    let col = |names: &[&str]| header.iter().position(|h| names.contains(&h.trim().to_ascii_lowercase().as_str()));
+    let (Some(url_i), Some(user_i), Some(pass_i)) =
+        (col(&["url", "origin", "site"]), col(&["username", "user", "login"]), col(&["password", "senha"]))
+    else { return Vec::new() };
+    let mut out = Vec::new();
+    for r in rows.iter().skip(1) {
+        let get = |i: usize| r.get(i).cloned().unwrap_or_default();
+        let Some(origin) = normalize_origin(&get(url_i)) else { continue };
+        let password = get(pass_i);
+        if password.is_empty() { continue; }
+        out.push((origin, get(user_i), password.into_bytes()));
+    }
+    out
+}
+
+pub fn import_passwords_csv_text(text: &str) -> PasswordImportOutcome {
+    merge_imported_passwords(parse_password_csv(text))
+}
+
 pub fn password_never(origin:&str)->bool{let v:Vec<String>=read_json("passwords-never.json");v.iter().any(|o|o==origin)}
 pub fn set_password_never(origin:&str){let mut v:Vec<String>=read_json("passwords-never.json");if !v.iter().any(|o|o==origin){v.push(origin.into());write_json("passwords-never.json",&v);}}
 
